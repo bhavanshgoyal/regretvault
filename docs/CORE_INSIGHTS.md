@@ -25,3 +25,32 @@ Payment and marketplace platforms like Mercari/Merpay handle millions of yen/dol
 
 **30-Second Answer:**
 > "Binary floating-point types like `double` and `float` follow IEEE-754 base-2 representation, so simple base-10 decimals like `0.1` or `19.99` are approximations—repeated addition or tax math introduces rounding drift that breaks financial ledger reconciliation. For storing and adding whole currency amounts, I use integer minor units like `priceCents` in `Long` or `Integer` (`BIGINT`/`INTEGER` in Postgres) because integer math is exact, fast, and compact. Whenever an operation introduces fractional cents—like interest, percentage discounts, or FX conversion—I switch to `BigDecimal` with an explicit scale and `RoundingMode.HALF_EVEN` or `HALF_UP`, never `double`."
+
+
+---
+
+## Module 2: The Concurrency & Idempotency Engine
+
+### What Changed (Plain English)
+We built the core escrow engine that locks scarce flash-sale inventory for 60 seconds, guards against duplicate checkout requests with Redis idempotency keys, and safely rolls back or finalizes holds under concurrent traffic. `POST /api/orders/escrow` short-circuits duplicate `Idempotency-Key` retries from Redis (`200 OK`) before touching PostgreSQL, while new requests acquire a pessimistic row lock (`SELECT ... FOR UPDATE`), decrement stock, and create an `ESCROW_LOCKED` order (`201 Created`). Meanwhile, `POST /api/orders/{id}/cancel` atomically restores stock for active holds (`ROLLED_BACK`), a 1-second background worker (`FinalizerWorker`) finalizes expired holds (`FINALIZED`) using `FOR UPDATE SKIP LOCKED`, and `GET /api/telemetry` reports live outcome counts, idempotency hits, and PostgreSQL lock latency.
+
+### The Real-World Problem
+During a limited-stock drop on platforms like Mercari/Merpay, two failure modes destroy trust immediately: **overselling** and **double-charging**. If two buyers read `stock_count = 1` at the same millisecond without a row lock, both transactions succeed and sell one item twice. Conversely, on flaky mobile networks a buyer's phone may drop after sending a purchase request and automatically retry—without an `Idempotency-Key` check, the server treats the retry as a second purchase, charging the user twice and taking two units of stock. Worse yet, when a buyer clicks "Cancel" at `59.99s` right as a background job tries to finalize expired orders at `60.00s`, uncoordinated updates can simultaneously refund the item to stock *and* mark the order `FINALIZED`, giving away free inventory.
+
+### Under the Hood (Exact Mechanism)
+- **Redis Idempotency Gate (`EscrowService.lockItem`):**
+  - Before opening any PostgreSQL transaction (`transactionTemplate.execute(...)`), `EscrowService` checks Redis via `stringRedisTemplate.opsForValue().get("idempotency:escrow:" + key)`. Doing this outside the DB transaction means duplicate retries never borrow a HikariCP database connection.
+  - On a cache hit, `TelemetryService.recordIdempotencyHit()` executes an atomic Redis `INCR telemetry:idempotency_hits` and returns the cached `EscrowOrderResponse` immediately with `200 OK` and `X-Idempotency-Cache: HIT`.
+  - After a new DB transaction commits, `EscrowService` writes the serialized order back to Redis (`SET ... EX 86400`). Even if two identical requests race past Redis simultaneously before either commits, PostgreSQL's `UNIQUE` index on `escrow_orders.idempotency_key` rejects the second insert (`DataIntegrityViolationException`), rolls back its stock decrement, and `EscrowService` loads and replays the committed first order.
+- **Pessimistic Row Locking (`ItemRepository.findByIdForUpdate`):**
+  - `@Lock(LockModeType.PESSIMISTIC_WRITE)` compiles to `SELECT ... FROM items WHERE id = ? FOR UPDATE`. PostgreSQL grants an exclusive row lock to the first transaction and forces competing buyers for that exact item to queue at the row boundary until the first transaction commits or rolls back—preventing lost updates and overselling without optimistic-retry storms on hot items.
+- **Resolving the `59.99s` Cancel-vs-Finalizer Race (`EscrowService.cancelEscrow` & `FinalizerWorker`):**
+  - `cancelEscrow` first locks the order row with `EscrowOrderRepository.findByIdForUpdate(orderId)` (`SELECT ... FROM escrow_orders WHERE id = ? FOR UPDATE`), checks `status == ESCROW_LOCKED && now.isBefore(expiresAt)`, and only then locks the `items` row (`FOR UPDATE`) to increment `stockCount + 1` and flip status to `ROLLED_BACK`.
+  - Every 1,000 ms, `FinalizerWorker.finalizeExpiredOrders()` runs a native PostgreSQL query with `FOR UPDATE SKIP LOCKED` (`LIMIT 100`) to sweep rows where `status = 'ESCROW_LOCKED' AND expires_at <= :now`.
+  - If `cancelEscrow` grabbed the row lock at `59.99s`, `FinalizerWorker` skips that locked row instead of stalling; once `cancelEscrow` commits `ROLLED_BACK`, the worker no longer matches it. Conversely, if `FinalizerWorker` grabbed the row at `60.00s` first, `cancelEscrow` blocks until the worker commits `FINALIZED`, sees `status != ESCROW_LOCKED`, and rejects cancellation with `409 Conflict`. Lock acquisition order (`escrow_orders` -> `items` in cancel; single-table in lock/finalizer) is acyclic, preventing deadlocks.
+
+### Interview Defense (Question + 30s Answer)
+**Question:** *"Why did you use pessimistic locking (`SELECT ... FOR UPDATE`) and `FOR UPDATE SKIP LOCKED` here instead of optimistic locking (`@Version`), and how do you handle the `59.99s` cancel-vs-finalizer race?"*
+
+**30-Second Answer:**
+> "Optimistic locking with `@Version` works great when contention is low, but on a flash sale where 100 threads hit one hot item row simultaneously, 99 threads fail with `OptimisticLockException` and waste DB round-trips retrying. `SELECT ... FOR UPDATE` serializes access to that exact row in PostgreSQL so stock never goes negative and every waiter resolves in a single transaction. For the `59.99s` cancel-vs-finalizer race, both `cancelEscrow` and `FinalizerWorker` lock the `escrow_orders` row first—`FinalizerWorker` uses `FOR UPDATE SKIP LOCKED` so it never blocks behind an active user cancellation, while `cancelEscrow` uses `FOR UPDATE` so if the worker finalized the row a millisecond earlier, the cancel sees `FINALIZED` and cleanly returns `409 Conflict` instead of double-restoring stock."
