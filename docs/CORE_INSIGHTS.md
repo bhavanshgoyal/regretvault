@@ -99,3 +99,27 @@ In real checkout flows, two client-side bugs routinely create bad user experienc
 
 **30-Second Answer:**
 > "Different ports mean different origins under the browser's Same-Origin Policy. Because `POST` with `application/json` and a custom `Idempotency-Key` header isn't a CORS simple request, the browser sends an `OPTIONS` preflight asking Spring Boot whether `http://localhost:5173` may send `POST` with `Idempotency-Key`. A wildcard `Access-Control-Allow-Origin: *` still fails if credentials are ever enabled and doesn't expose custom response headers like `X-Idempotency-Cache` to `fetch()` unless `Access-Control-Expose-Headers` explicitly lists them—so we configure exact allowed origins, methods, request headers, and exposed headers in `CorsConfig`."
+
+
+---
+
+## Module 5: The 60-Second Regret Flow & Dual Endings
+
+### What Changed (Plain English)
+We wired the signature 60-second escrow experience inside `RegretOverlay.tsx` and `DisintegratingReceipt.tsx`, opening with a GSAP `clip-path` wipe as soon as an item lock succeeds. Inside the overlay, a monospace timer counts down against the server's `expiresAt` timestamp while buyers can click `SIMULATE DOUBLE-CLICK RETRY` to verify `200 OK — REDIS CACHE HIT` or click `I REGRET THIS — ABORT & ROLLBACK` to cancel atomically. Cancellation triggers a Canvas/GSAP square-pixel disintegration and restores carousel stock (`+1`), whereas letting the timer reach `00:00` polls `GET /api/orders/{id}` until the backend confirms `FINALIZED`, then runs `CurrencyTransfer` into a sliding `ReceiptPrinter` thermal receipt.
+
+### The Real-World Problem
+Financial countdown flows fail whenever the frontend treats local browser timers as authoritative. Browsers throttle `setInterval` and `requestAnimationFrame` in background tabs (sometimes slowing them to once per minute), and users can also sleep their laptop or skew their system clock—causing a naive local `60 -> 0` decrement loop to claim an order is still cancellable at `"45s left"` when the backend `FinalizerWorker` already finalized it. Similarly, an optimistic UI that shatters a ticket and adds `+1` stock *before* receiving `200 OK` from `POST /api/orders/{id}/cancel` lies to the user whenever a `409 Conflict` happens at the `59.99s` boundary.
+
+### Under the Hood (Exact Mechanism)
+- **Server-Synced Countdown (`RegretOverlay.tsx`):** Instead of decrementing a `counter--` integer inside `setInterval`, `RegretOverlay` computes `Math.max(0, Date.parse(currentOrder.expiresAt) - Date.now())` on every `requestAnimationFrame` tick. Even if the browser tab is throttled for 20 seconds, the instant the user returns, `Date.parse(order.expiresAt) - Date.now()` snaps directly to the true remaining milliseconds against the backend's UTC deadline.
+- **Server-Confirmed State Over Optimistic Lies (`RegretOverlay.tsx` & `App.tsx`):**
+  - **Retry Proof:** Clicking `SIMULATE DOUBLE-CLICK RETRY` calls `lockEscrowOrder` with `currentOrder.idempotencyKey`, displaying the yellow brutalist toast only after the server responds with `200 OK` and `X-Idempotency-Cache: HIT`.
+  - **Cancel vs. Finalizer Conflict Handling:** Clicking `I REGRET THIS — ABORT & ROLLBACK` disables the buttons and waits for `POST /api/orders/{id}/cancel`. Only on `200 OK` (`ROLLED_BACK`) does `DisintegratingReceipt` run the GSAP/Canvas square pixel disintegration (`fillRect` shards in `#000000`, `#ff3333`, `#ffea00`) and increment stock (`+1`) followed by `GET /api/items` resync. If the backend returns `409 Conflict`, `RegretOverlay` fetches `GET /api/orders/{id}`, confirms `FINALIZED`, and switches to Path B rather than showing a false rollback.
+  - **Expiry Confirmation:** When the timer reaches `00:00.00`, `RegretOverlay` enters `awaitingFinalizer` and polls `GET /api/orders/{id}` every `450ms` until PostgreSQL confirms `status === "FINALIZED"` from `FinalizerWorker`, then triggers `CurrencyTransfer` followed by `ReceiptPrinter`.
+
+### Interview Defense (Question + 30s Answer)
+**Question:** *"Why shouldn't you implement a checkout countdown with `setInterval(() => seconds - 1, 1000)`, and what happens if the user clicks Cancel right as the timer hits `00:00`?"*
+
+**30-Second Answer:**
+> "Browser timers like `setInterval` drift and get aggressively throttled in background tabs, so a decrementing counter quickly falls out of sync with the server's real deadline. Instead, we anchor the display to the backend's `expiresAt` UTC timestamp (`Date.parse(expiresAt) - Date.now()`). And when the user clicks Cancel right at `00:00`, we never do an optimistic rollback—we wait for `POST /api/orders/{id}/cancel`. If `FinalizerWorker` locked the row first, the API returns `409 Conflict`, and the UI queries `GET /api/orders/{id}` and shows the finalized receipt instead of falsely restoring stock."

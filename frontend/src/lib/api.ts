@@ -3,6 +3,16 @@ import type { EscrowLockApiResult, EscrowOrder, Item } from "@/types/escrow";
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8080";
 
+export class ApiRequestError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+  }
+}
+
 interface ApiErrorPayload {
   message?: string;
   error?: string;
@@ -20,7 +30,10 @@ async function parseErrorMessage(response: Response, fallback: string): Promise<
 export async function fetchItems(): Promise<Item[]> {
   const response = await fetch(`${API_BASE_URL}/api/items`);
   if (!response.ok) {
-    throw new Error(await parseErrorMessage(response, `Failed to load items (${response.status})`));
+    throw new ApiRequestError(
+      await parseErrorMessage(response, `Failed to load items (${response.status})`),
+      response.status
+    );
   }
   return (await response.json()) as Item[];
 }
@@ -53,8 +66,9 @@ export async function lockEscrowOrder(
   });
 
   if (!response.ok) {
-    throw new Error(
-      await parseErrorMessage(response, `Escrow lock failed (${response.status})`)
+    throw new ApiRequestError(
+      await parseErrorMessage(response, `Escrow lock failed (${response.status})`),
+      response.status
     );
   }
 
@@ -64,6 +78,34 @@ export async function lockEscrowOrder(
     httpStatus: response.status,
     cacheHeader: response.headers.get("X-Idempotency-Cache"),
   };
+}
+
+export async function cancelEscrowOrder(orderId: number): Promise<EscrowOrder> {
+  const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/cancel`, {
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    throw new ApiRequestError(
+      await parseErrorMessage(response, `Cancel failed (${response.status})`),
+      response.status
+    );
+  }
+
+  return (await response.json()) as EscrowOrder;
+}
+
+export async function fetchEscrowOrder(orderId: number): Promise<EscrowOrder> {
+  const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}`);
+
+  if (!response.ok) {
+    throw new ApiRequestError(
+      await parseErrorMessage(response, `Order lookup failed (${response.status})`),
+      response.status
+    );
+  }
+
+  return (await response.json()) as EscrowOrder;
 }
 
 export function formatPriceCents(priceCents: number): string {

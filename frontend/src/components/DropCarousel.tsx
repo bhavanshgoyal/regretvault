@@ -30,6 +30,12 @@ export function DropCarousel({
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [flippedItemId, setFlippedItemId] = React.useState<number | null>(null);
 
+  React.useEffect(() => {
+    if (lastLockResult?.order.id) {
+      setFlippedItemId(null);
+    }
+  }, [lastLockResult?.order.id]);
+
   const handleIndexChange = React.useCallback((nextIndex: number) => {
     setActiveIndex(nextIndex);
     setFlippedItemId(null);
@@ -83,8 +89,8 @@ export function DropCarousel({
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>
-              HTTP {lastLockResult.httpStatus} CREATED // ORDER #{lastLockResult.order.id} LOCKED (
-              {lastLockResult.order.status})
+              HTTP {lastLockResult.httpStatus} // ORDER #{lastLockResult.order.id} —{" "}
+              {lastLockResult.order.status}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">

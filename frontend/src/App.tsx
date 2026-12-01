@@ -3,9 +3,15 @@ import Lenis from "lenis";
 import * as React from "react";
 import { DropCarousel } from "@/components/DropCarousel";
 import { Navbar } from "@/components/Navbar";
+import { RegretOverlay } from "@/components/RegretOverlay";
 import { Badge } from "@/components/ui/badge";
 import { fetchHealth, fetchItems, lockEscrowOrder } from "@/lib/api";
-import type { EscrowLockApiResult, Item } from "@/types/escrow";
+import type { EscrowLockApiResult, EscrowOrder, Item } from "@/types/escrow";
+
+interface ActiveEscrowSession {
+  order: EscrowOrder;
+  item: Item;
+}
 
 export function App() {
   const [items, setItems] = React.useState<Item[]>([]);
@@ -14,6 +20,7 @@ export function App() {
   const [apiUp, setApiUp] = React.useState<boolean | null>(null);
   const [lockingItemId, setLockingItemId] = React.useState<number | null>(null);
   const [lastLockResult, setLastLockResult] = React.useState<EscrowLockApiResult | null>(null);
+  const [activeSession, setActiveSession] = React.useState<ActiveEscrowSession | null>(null);
   const [lockError, setLockError] = React.useState<string | null>(null);
   const [telemetryOpen, setTelemetryOpen] = React.useState(false);
 
@@ -97,11 +104,32 @@ export function App() {
             : entry
         )
       );
+      setActiveSession({ order: result.order, item });
     } catch (err) {
       setLockError(err instanceof Error ? err.message : "Escrow lock failed");
+      void loadItems();
     } finally {
       setLockingItemId(null);
     }
+  }, [loadItems]);
+
+  const handleRolledBack = React.useCallback((itemId: number, updatedOrder: EscrowOrder) => {
+    setItems((prev) =>
+      prev.map((entry) =>
+        entry.id === itemId ? { ...entry, stockCount: entry.stockCount + 1 } : entry
+      )
+    );
+    setLastLockResult((prev) => (prev ? { ...prev, order: updatedOrder } : prev));
+    void fetchItems()
+      .then((fresh) => setItems(fresh))
+      .catch(() => {});
+  }, []);
+
+  const handleFinalized = React.useCallback((updatedOrder: EscrowOrder) => {
+    setLastLockResult((prev) => (prev ? { ...prev, order: updatedOrder } : prev));
+    void fetchItems()
+      .then((fresh) => setItems(fresh))
+      .catch(() => {});
   }, []);
 
   return (
@@ -201,6 +229,16 @@ export function App() {
           </div>
         </section>
       </main>
+
+      {activeSession && (
+        <RegretOverlay
+          order={activeSession.order}
+          item={activeSession.item}
+          onRolledBack={handleRolledBack}
+          onFinalized={handleFinalized}
+          onClose={() => setActiveSession(null)}
+        />
+      )}
     </div>
   );
 }
