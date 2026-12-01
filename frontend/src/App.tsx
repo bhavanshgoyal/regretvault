@@ -4,6 +4,7 @@ import * as React from "react";
 import { DropCarousel } from "@/components/DropCarousel";
 import { Navbar } from "@/components/Navbar";
 import { RegretOverlay } from "@/components/RegretOverlay";
+import { TelemetryDrawer } from "@/components/TelemetryDrawer";
 import { Badge } from "@/components/ui/badge";
 import { fetchHealth, fetchItems, lockEscrowOrder } from "@/lib/api";
 import type { EscrowLockApiResult, EscrowOrder, Item } from "@/types/escrow";
@@ -142,19 +143,6 @@ export function App() {
         onToggleTelemetry={() => setTelemetryOpen((prev) => !prev)}
       />
 
-      {telemetryOpen && (
-        <div className="border-b-2 border-border bg-muted px-4 py-3 font-mono text-xs">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-            <span className="font-black uppercase">
-              TELEMETRY DRAWER // MODULE 6 HOOK ARMED
-            </span>
-            <span className="text-muted-foreground">
-              LIVE ECHARTS METRICS + SMOOTH DRAWER WILL STREAM FROM GET /API/TELEMETRY IN MODULE 6.
-            </span>
-          </div>
-        </div>
-      )}
-
       <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         <section className="mb-10 flex flex-col justify-between gap-6 border-2 border-border bg-card p-6 shadow-lg md:flex-row md:items-end">
           <div className="space-y-3">
@@ -239,6 +227,12 @@ export function App() {
           onClose={() => setActiveSession(null)}
         />
       )}
+
+      <TelemetryDrawer
+        open={telemetryOpen}
+        onClose={() => setTelemetryOpen(false)}
+        darkMode={darkMode}
+      />
     </div>
   );
 }

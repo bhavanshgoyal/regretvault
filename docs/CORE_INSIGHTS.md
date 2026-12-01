@@ -123,3 +123,43 @@ Financial countdown flows fail whenever the frontend treats local browser timers
 
 **30-Second Answer:**
 > "Browser timers like `setInterval` drift and get aggressively throttled in background tabs, so a decrementing counter quickly falls out of sync with the server's real deadline. Instead, we anchor the display to the backend's `expiresAt` UTC timestamp (`Date.parse(expiresAt) - Date.now()`). And when the user clicks Cancel right at `00:00`, we never do an optimistic rollback—we wait for `POST /api/orders/{id}/cancel`. If `FinalizerWorker` locked the row first, the API returns `409 Conflict`, and the UI queries `GET /api/orders/{id}` and shows the finalized receipt instead of falsely restoring stock."
+
+
+---
+
+## Module 6: Live Telemetry Drawer & Final CI
+
+### What Changed (Plain English)
+We built `TelemetryDrawer.tsx` inside a Kokonut-style `SmoothDrawer` panel featuring three Watermelon UI stat cards (`ACTIVE LOCKS`, `ROLLBACK RATE %`, `IDEMPOTENCY SAVED`) and two live Apache ECharts visualizations (`Outcome Distribution` bar chart and `PostgreSQL Lock Latency` sparkline) styled from our Neo-Brutalist CSS variables (`--chart-1` to `--chart-5`, `0px` bar radius, and `SF Mono` labels). Whenever the drawer is open, it polls `GET /api/telemetry` every 2 seconds and updates both charts dynamically across light and `.dark` themes. Finally, we unified `.github/workflows/ci.yml` so GitHub Actions verifies both `mvn -B test` in `backend/` and `npm ci && npm run build` in `frontend/`.
+
+### The Real-World Problem
+High-concurrency systems often run "blind": developers assume idempotency caches are absorbing duplicate retries or assume row locks stay fast, without ever observing lock wait latency or rollback ratios under load. At the same time, engineers frequently over-engineer internal ops dashboards by introducing WebSocket brokers, sticky sessions, and fan-out pub/sub infrastructure just to move low-frequency metrics—dramatically increasing operational failure modes when simple HTTP polling already fits the SLA.
+
+### Under the Hood (Exact Mechanism)
+- **2-Second Conditional Polling vs. WebSockets (`TelemetryDrawer.tsx`):**
+  - `TelemetryDrawer` uses a conditional `useEffect` tied to `open`: when the drawer is closed, zero requests hit `/api/telemetry`; when open, it runs an immediate `fetchTelemetry()` plus `setInterval(..., 2000)` with a cleanup function on unmount/close.
+  - WebSockets excel at sub-100ms bidirectional messaging (chat, collaborative cursors, order-book ticks), but they require stateful socket management, heartbeat keepalives, reconnect backoff, and load-balancer sticky/upgrade handling. For an operational telemetry drawer whose backend aggregates SQL `COUNT(*)` and Redis `GET`, stateless 2-second HTTP polling over HTTP/1.1 keep-alive is simpler, automatically cacheable/stateless across replicas, and stops cleanly when the drawer closes.
+- **Theme-Aware Apache ECharts (`TelemetryDrawer.tsx`):**
+  - We tree-shake Apache ECharts (`echarts/core` with `BarChart`, `LineChart`, `GridComponent`, `TooltipComponent`, and `CanvasRenderer`) and resolve `--chart-1` through `--chart-5`, `--border`, `--foreground`, and `--card` via `getComputedStyle(document.documentElement)` whenever `telemetry` or `darkMode` changes.
+  - Every bar sets `borderRadius: 0` and `borderWidth: 2` to match the Neo-Brutalist design tokens, while a `ResizeObserver` keeps both charts responsive inside the sliding drawer.
+- **Unified Full-Stack CI (`.github/workflows/ci.yml`):**
+  - Two parallel GitHub Actions jobs (`backend-tests` and `frontend-build`) run on every push or pull request to `main`: Java 21 runs `mvn -B test` in `backend/`, and Node 24 runs `npm ci && npm run build` (`tsc -b && vite build`) in `frontend/`.
+
+```mermaid
+flowchart TD
+    UI["React + Vite SPA (localhost:5173)"] -->|"1. Hold 1.5s: POST /api/orders/escrow + Idempotency-Key UUID"| API["Spring Boot 3 API (localhost:8080)"]
+    UI -->|"4a. Abort: POST /api/orders/id/cancel"| API
+    UI -->|"4b. Expiry Poll: GET /api/orders/id"| API
+    UI -->|"5. Drawer 2s Poll: GET /api/telemetry"| API
+
+    API -->|"2. Check/Cache idempotency:escrow:key + INCR hits"| REDIS["Redis 7 (localhost:6379)"]
+    API -->|"3. SELECT ... FOR UPDATE (Item & Order)"| PG["PostgreSQL 16 (localhost:5432)"]
+    WORKER["FinalizerWorker (1s @Scheduled)"] -->|"4c. FOR UPDATE SKIP LOCKED -> FINALIZED"| PG
+    API -->|"Count statuses & lock latency"| PG
+```
+
+### Interview Defense (Question + 30s Answer)
+**Question:** *"Why did you choose 2-second HTTP polling for the telemetry drawer instead of WebSockets or Server-Sent Events (SSE), and when would you switch?"*
+
+**30-Second Answer:**
+> "A telemetry drawer only needs human-readable refreshes every couple of seconds while it's open, so stateless 2-second HTTP polling gives us zero persistent connection state, trivial horizontal scaling behind any load balancer, and immediate cleanup when the drawer closes. WebSockets add bidirectional framing, heartbeat/reconnect logic, and stateful connection limits on the server—great for sub-second collaborative UIs or chat, overkill here. If we needed instant push notifications for thousands of concurrent buyers watching live stock drop from `1` to `0`, I'd step up first to lightweight SSE for server-to-client push or WebSockets if bidirectional state is required."

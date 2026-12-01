@@ -26,3 +26,12 @@ export interface EscrowLockApiResult {
   httpStatus: number;
   cacheHeader: string | null;
 }
+
+export interface TelemetryMetrics {
+  locked: number;
+  finalized: number;
+  rolledBack: number;
+  idempotencyHits: number;
+  avgLockLatencyMs: number;
+  recentLockLatenciesMs: number[];
+}

@@ -1,4 +1,9 @@
-import type { EscrowLockApiResult, EscrowOrder, Item } from "@/types/escrow";
+import type {
+  EscrowLockApiResult,
+  EscrowOrder,
+  Item,
+  TelemetryMetrics,
+} from "@/types/escrow";
 
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8080";
@@ -106,6 +111,17 @@ export async function fetchEscrowOrder(orderId: number): Promise<EscrowOrder> {
   }
 
   return (await response.json()) as EscrowOrder;
+}
+
+export async function fetchTelemetry(): Promise<TelemetryMetrics> {
+  const response = await fetch(`${API_BASE_URL}/api/telemetry`);
+  if (!response.ok) {
+    throw new ApiRequestError(
+      await parseErrorMessage(response, `Failed to load telemetry (${response.status})`),
+      response.status
+    );
+  }
+  return (await response.json()) as TelemetryMetrics;
 }
 
 export function formatPriceCents(priceCents: number): string {
