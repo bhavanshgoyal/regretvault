@@ -1,0 +1,163 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: #ffffff;
+  --foreground: #000000;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: #ff3333;
+  --primary-foreground: #ffffff;
+  --secondary: #ffea00;
+  --secondary-foreground: #000000;
+  --muted: #f0f0f0;
+  --muted-foreground: #333333;
+  --accent: #0066ff;
+  --accent-foreground: #ffffff;
+  --destructive: #e60000;
+  --destructive-foreground: #ffffff;
+  --border: #000000;
+  --input: #000000;
+  --ring: #ff3333;
+  --chart-1: #ff3333;
+  --chart-2: #00cc66;
+  --chart-3: #ffea00;
+  --chart-4: #0066ff;
+  --chart-5: #000000;
+  --radius: 0px;
+  --font-sans: "Space Grotesk", "DM Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --shadow-2xs: 1px 1px 0px 0px #000000;
+  --shadow-xs: 2px 2px 0px 0px #000000;
+  --shadow-sm: 2px 2px 0px 0px #000000;
+  --shadow-md: 3px 3px 0px 0px #000000;
+  --shadow-lg: 6px 6px 0px 0px #000000;
+  --shadow-xl: 8px 8px 0px 0px #000000;
+}
+
+.dark {
+  --background: #0d0d0d;
+  --foreground: #f8f8f2;
+  --card: #161616;
+  --card-foreground: #f8f8f2;
+  --popover: #161616;
+  --popover-foreground: #f8f8f2;
+  --primary: #ff4444;
+  --primary-foreground: #ffffff;
+  --secondary: #ffea00;
+  --secondary-foreground: #000000;
+  --muted: #222222;
+  --muted-foreground: #b8b8b8;
+  --accent: #3388ff;
+  --accent-foreground: #ffffff;
+  --destructive: #ff2e2e;
+  --destructive-foreground: #ffffff;
+  --border: #f8f8f2;
+  --input: #f8f8f2;
+  --ring: #ffea00;
+  --chart-1: #ff4444;
+  --chart-2: #00e676;
+  --chart-3: #ffea00;
+  --chart-4: #3399ff;
+  --chart-5: #f8f8f2;
+  --shadow-2xs: 1px 1px 0px 0px #f8f8f2;
+  --shadow-xs: 2px 2px 0px 0px #f8f8f2;
+  --shadow-sm: 2px 2px 0px 0px #f8f8f2;
+  --shadow-md: 3px 3px 0px 0px #f8f8f2;
+  --shadow-lg: 6px 6px 0px 0px #f8f8f2;
+  --shadow-xl: 8px 8px 0px 0px #f8f8f2;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --shadow-2xs: var(--shadow-2xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased selection:bg-secondary selection:text-secondary-foreground;
+    min-height: 100vh;
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--border) 8%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--border) 8%, transparent) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+}
+
+@keyframes brutalist-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-brutalist-marquee {
+  animation: brutalist-marquee 24s linear infinite;
+}
+
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.transform-style-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
