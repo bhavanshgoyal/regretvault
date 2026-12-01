@@ -81,7 +81,8 @@ public class EscrowService {
         if (cached.isPresent()) {
             telemetryService.recordIdempotencyHit();
             EscrowOrderResponse hit = cached.get().withReplayed(true);
-            log.info("Idempotency cache HIT for key={}, orderId={}", normalizedKey, hit.id());
+            log.info("event=IDEMPOTENCY_CACHE_HIT source=REDIS key={} orderId={} itemId={} status={}",
+                    normalizedKey, hit.id(), hit.itemId(), hit.status());
             return hit;
         }
 
@@ -96,7 +97,8 @@ public class EscrowService {
             EscrowOrderResponse response = EscrowOrderResponse.from(existing, true);
             writeToRedis(redisKey, EscrowOrderResponse.from(existing, false));
             telemetryService.recordIdempotencyHit();
-            log.info("Idempotency DB conflict resolved as replay for key={}, orderId={}", normalizedKey, existing.getId());
+            log.info("event=IDEMPOTENCY_CACHE_HIT source=DB_UNIQUE_CONFLICT key={} orderId={} itemId={} status={}",
+                    normalizedKey, existing.getId(), existing.getItemId(), existing.getStatus());
             return response;
         } finally {
             telemetryService.recordLockLatencyNanos(System.nanoTime() - lockStartNanos);
@@ -109,13 +111,15 @@ public class EscrowService {
         if (created.replayed()) {
             telemetryService.recordIdempotencyHit();
             writeToRedis(redisKey, created.withReplayed(false));
-            log.info("Idempotency DB HIT for key={}, orderId={}", normalizedKey, created.id());
+            log.info("event=IDEMPOTENCY_CACHE_HIT source=DB_LOOKUP key={} orderId={} itemId={} status={}",
+                    normalizedKey, created.id(), created.itemId(), created.status());
             return created;
         }
 
+        telemetryService.recordEscrowLocked();
         writeToRedis(redisKey, created);
-        log.info("Escrow LOCKED orderId={}, itemId={}, buyerId={}, expiresAt={}",
-                created.id(), created.itemId(), created.buyerId(), created.expiresAt());
+        log.info("event=ESCROW_TRANSITION from=NONE to=ESCROW_LOCKED orderId={} itemId={} buyerId={} key={} expiresAt={}",
+                created.id(), created.itemId(), created.buyerId(), created.idempotencyKey(), created.expiresAt());
         return created;
     }
 
@@ -129,11 +133,15 @@ public class EscrowService {
 
         Instant now = clock.instant();
         if (order.getStatus() != EscrowStatus.ESCROW_LOCKED) {
+            log.warn("event=ESCROW_CONFLICT action=CANCEL reason=INVALID_STATUS orderId={} currentStatus={}",
+                    orderId, order.getStatus());
             throw new EscrowConflictException(
                     "Order " + orderId + " cannot be cancelled in status " + order.getStatus()
             );
         }
         if (!now.isBefore(order.getExpiresAt())) {
+            log.warn("event=ESCROW_CONFLICT action=CANCEL reason=WINDOW_EXPIRED orderId={} expiresAt={} now={}",
+                    orderId, order.getExpiresAt(), now);
             throw new EscrowConflictException("Escrow window for order " + orderId + " has already expired");
         }
 
@@ -145,8 +153,9 @@ public class EscrowService {
 
         order.setStatus(EscrowStatus.ROLLED_BACK);
         EscrowOrder saved = escrowOrderRepository.save(order);
+        telemetryService.recordEscrowRolledBack();
 
-        log.info("Escrow ROLLED_BACK orderId={}, itemId={}, restoredStock={}",
+        log.info("event=ESCROW_TRANSITION from=ESCROW_LOCKED to=ROLLED_BACK orderId={} itemId={} restoredStock={}",
                 saved.getId(), item.getId(), item.getStockCount());
         return EscrowOrderResponse.from(saved, false);
     }
@@ -171,6 +180,8 @@ public class EscrowService {
                 .orElseThrow(() -> new ResourceNotFoundException("Item not found: " + itemId));
 
         if (item.getStockCount() <= 0) {
+            log.warn("event=ESCROW_CONFLICT action=LOCK reason=OUT_OF_STOCK itemId={} stockCount={} key={}",
+                    itemId, item.getStockCount(), idempotencyKey);
             throw new EscrowConflictException("Item " + itemId + " is out of stock");
         }
 

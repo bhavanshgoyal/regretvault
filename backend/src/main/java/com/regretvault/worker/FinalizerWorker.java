@@ -3,8 +3,10 @@ package com.regretvault.worker;
 import com.regretvault.entity.EscrowOrder;
 import com.regretvault.entity.EscrowStatus;
 import com.regretvault.repository.EscrowOrderRepository;
+import com.regretvault.service.TelemetryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,10 +24,17 @@ public class FinalizerWorker {
     private static final Logger log = LoggerFactory.getLogger(FinalizerWorker.class);
 
     private final EscrowOrderRepository escrowOrderRepository;
+    private final TelemetryService telemetryService;
     private final Clock clock;
 
-    public FinalizerWorker(EscrowOrderRepository escrowOrderRepository, Clock clock) {
+    @Autowired
+    public FinalizerWorker(
+            EscrowOrderRepository escrowOrderRepository,
+            TelemetryService telemetryService,
+            Clock clock
+    ) {
         this.escrowOrderRepository = escrowOrderRepository;
+        this.telemetryService = telemetryService;
         this.clock = clock;
     }
 
@@ -44,9 +53,10 @@ public class FinalizerWorker {
             order.setStatus(EscrowStatus.FINALIZED);
         }
         escrowOrderRepository.saveAll(expiredOrders);
+        telemetryService.recordEscrowFinalized(expiredOrders.size());
 
         List<Long> finalizedIds = expiredOrders.stream().map(EscrowOrder::getId).toList();
-        log.info("FinalizerWorker transitioned {} expired escrow order(s) to FINALIZED: {}",
+        log.info("event=ESCROW_TRANSITION from=ESCROW_LOCKED to=FINALIZED count={} orderIds={}",
                 expiredOrders.size(), finalizedIds);
     }
 }

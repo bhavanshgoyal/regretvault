@@ -25,3 +25,15 @@ management:
   endpoint:
     health:
       show-details: always
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: RegretVault Escrow Engine
+    description: Flash-sale escrow locking, Redis idempotency, and automated rollback/finalizer
+
+logging:
+  level:
+    com.regretvault: INFO
