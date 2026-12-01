@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: regretvault-backend
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/regretvault}
+    username: ${SPRING_DATASOURCE_USERNAME:regretvault}
+    password: ${SPRING_DATASOURCE_PASSWORD:regretvault}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
